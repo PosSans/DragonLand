@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#100b18" />
+    <meta
+      name="description"
+      content="DragonLand is a 3D dragon flight game. Soar over the Shattered Isle, gather ember crystals, and burn the shadow beacons."
+    />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="DragonLand" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <title>DragonLand — Dragon Flight Simulator</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23140d1d'/%3E%3Cpath d='M32 6c5 11 16 14 16 27 0 4-2 8-5 11 1-6-2-11-7-14 1 8-2 14-4 20-2-6-5-12-4-20-5 3-8 8-7 14-3-3-5-7-5-11 0-13 11-16 16-27z' fill='%23ffb347'/%3E%3Cpath d='M32 31c3 6 7 9 7 15 0 6-3 11-7 14-4-3-7-8-7-14 0-6 4-9 7-15z' fill='%23fff0c9'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <div id="fx-fire" aria-hidden="true"></div>
+
+      <div id="loading" role="status">
+        <span class="loading-flame" aria-hidden="true"></span>
+        <span>Waking the isle…</span>
+      </div>
+
+      <div id="hud" class="hidden" aria-live="off">
+        <div class="hud-top-left">
+          <div class="brand">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 64 64" aria-hidden="true">
+                <path d="M32 5c5 11 17 14 17 28 0 4-2 8-5 11 1-6-2-11-7-14 1 8-2 14-5 21-2-7-5-13-4-21-5 3-8 8-7 14-3-3-5-7-5-11C16 19 27 16 32 5z" fill="currentColor"/>
+                <path d="M32 31c3 6 7 9 7 15 0 6-3 11-7 14-4-3-7-8-7-14 0-6 4-9 7-15z" fill="#fff0c9" opacity=".9"/>
+              </svg>
+            </span>
+            <span class="brand-text">
+              <span class="brand-name">DragonLand</span>
+              <span class="brand-sub">The Shattered Isle</span>
+            </span>
+          </div>
+
+          <div class="panel objectives" aria-label="Objectives">
+            <div class="obj-row">
+              <span class="obj-gem amber" aria-hidden="true"></span>
+              <div class="obj-info">
+                <div class="obj-label"><span>Ember crystals</span><strong id="crystal-count">0 / 12</strong></div>
+                <div class="bar"><i id="crystal-bar" class="amber"></i></div>
+              </div>
+            </div>
+            <div class="obj-row">
+              <span class="obj-gem violet" aria-hidden="true"></span>
+              <div class="obj-info">
+                <div class="obj-label"><span>Shadow beacons</span><strong id="beacon-count">0 / 6</strong></div>
+                <div class="bar"><i id="beacon-bar" class="violet"></i></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-top-right">
+          <div class="hud-tools">
+            <button id="mute-btn" class="icon-btn" type="button" aria-label="Toggle sound" title="Sound (M)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zm11.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zm-2.5-9v2.1a7 7 0 0 1 0 13.8V21a9.2 9.2 0 0 0 0-18z" fill="currentColor"/></svg>
+            </button>
+            <button id="pause-btn" class="icon-btn" type="button" aria-label="Pause flight" title="Pause (Esc)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.4v14H7V5zm6.6 0H17v14h-3.4V5z" fill="currentColor"/></svg>
+            </button>
+          </div>
+          <div class="panel readouts">
+            <div class="readout"><span>Speed</span><strong id="speed-value">0</strong><small>km/h</small></div>
+            <div class="readout"><span>Altitude</span><strong id="altitude-value">0</strong><small>m</small></div>
+            <div class="readout"><span>Flight time</span><strong id="time-value">0:00</strong><small></small></div>
+          </div>
+        </div>
+
+        <div class="panel breath-panel">
+          <div class="breath-head">
+            <span class="breath-title"><i class="flame-dot" aria-hidden="true"></i> Fire breath</span>
+            <span id="energy-pct">100%</span>
+          </div>
+          <div class="energy-bar"><i id="energy-fill"></i></div>
+          <div class="breath-hint">Hold <kbd>Space</kbd> to loose dragonfire</div>
+        </div>
+
+        <div class="hud-hints" aria-label="Flight controls">
+          <span><kbd>W</kbd><kbd>S</kbd> Climb / dive</span>
+          <span><kbd>A</kbd><kbd>D</kbd> Bank</span>
+          <span><kbd>Shift</kbd> Surge</span>
+          <span><kbd>Space</kbd> Fire</span>
+        </div>
+
+        <div class="panel map-panel">
+          <div class="map-head">
+            <span>Isle map</span>
+            <span class="map-legend"><i class="dot amber"></i>Crystal <i class="dot violet"></i>Beacon</span>
+          </div>
+          <canvas id="minimap" width="360" height="360" aria-label="Isle map with crystal and beacon markers"></canvas>
+        </div>
+
+        <div id="touch-controls" aria-hidden="true">
+          <div class="touch-cluster touch-left">
+            <button class="touch-btn" type="button" data-code="KeyA" tabindex="-1">◀<span>Bank</span></button>
+            <button class="touch-btn" type="button" data-code="KeyD" tabindex="-1">▶<span>Bank</span></button>
+          </div>
+          <div class="touch-cluster touch-right">
+            <div class="touch-col">
+              <button class="touch-btn" type="button" data-code="KeyW" tabindex="-1">▲<span>Climb</span></button>
+              <button class="touch-btn" type="button" data-code="KeyS" tabindex="-1">▼<span>Dive</span></button>
+            </div>
+            <div class="touch-col">
+              <button class="touch-btn touch-small" type="button" data-code="ShiftLeft" tabindex="-1">Surge</button>
+              <button class="touch-btn touch-fire" type="button" data-code="Space" tabindex="-1">Fire</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="toast" role="status" aria-live="polite"></div>
+      </div>
+
+      <div id="overlay">
+        <section id="start-screen" class="screen" aria-labelledby="game-title">
+          <div class="start-rays" aria-hidden="true"></div>
+          <div class="screen-inner start-inner">
+            <p class="eyebrow"><span></span> A dragon flight simulator <span></span></p>
+            <h1 id="game-title">DragonLand</h1>
+            <p class="subtitle">The Shattered Isle</p>
+            <p class="lede">
+              An ancient dragon wakes above a dying isle. Claim the <strong>ember crystals</strong>.
+              Burn the <strong>shadow beacons</strong>. Take back the sky.
+            </p>
+
+            <div class="mission-row" aria-label="Your mission">
+              <div class="mission-chip"><i class="obj-gem amber" aria-hidden="true"></i><span><strong>12</strong> ember crystals</span></div>
+              <div class="mission-chip"><i class="obj-gem violet" aria-hidden="true"></i><span><strong>6</strong> shadow beacons</span></div>
+            </div>
+
+            <div class="start-actions">
+              <button id="start-button" class="btn btn-primary" type="button">
+                <span>Begin flight</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11h11.2l-4.6-4.6L13 5l7 7-7 7-1.4-1.4 4.6-4.6H5v-2z" fill="currentColor"/></svg>
+              </button>
+              <button id="install-button" class="btn btn-ghost start-install hidden" type="button">
+                <span>Install app</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3h2v10.2l3.6-3.6 1.4 1.4-6 6-6-6 1.4-1.4L11 13.2V3zM5 19h14v2H5v-2z" fill="currentColor"/></svg>
+              </button>
+              <span class="start-note">or press <kbd>Enter</kbd></span>
+            </div>
+
+            <div class="controls-grid" aria-label="Flight controls">
+              <div class="control"><span class="keys"><kbd>W</kbd><kbd>S</kbd></span><span>Climb and dive</span></div>
+              <div class="control"><span class="keys"><kbd>A</kbd><kbd>D</kbd></span><span>Bank and turn</span></div>
+              <div class="control"><span class="keys"><kbd>Shift</kbd></span><span>Surge forward</span></div>
+              <div class="control"><span class="keys"><kbd>Space</kbd></span><span>Breathe fire</span></div>
+              <div class="control"><span class="keys"><kbd>Esc</kbd></span><span>Pause the flight</span></div>
+              <div class="control"><span class="keys"><kbd>M</kbd></span><span>Mute the sound</span></div>
+            </div>
+            <p class="touch-note">Use the on-screen buttons to climb, dive, bank, surge, and breathe fire.</p>
+          </div>
+          <p class="start-footer">Fly free. Burn bright.</p>
+        </section>
+
+        <section id="pause-screen" class="screen hidden" aria-labelledby="pause-title">
+          <div class="dialog">
+            <p class="eyebrow centered"><span></span> Rest your wings <span></span></p>
+            <h2 id="pause-title">Flight paused</h2>
+            <p class="dialog-copy">The isle waits. Resume when you are ready, or start the hunt again.</p>
+            <div class="dialog-actions">
+              <button id="resume-button" class="btn btn-primary" type="button">Resume flight</button>
+              <button id="restart-button" class="btn btn-ghost" type="button">Restart flight</button>
+            </div>
+            <p class="fineprint">Press <kbd>Esc</kbd> or <kbd>P</kbd> to resume</p>
+          </div>
+        </section>
+
+        <section id="complete-screen" class="screen hidden" aria-labelledby="complete-title">
+          <div class="dialog wide">
+            <p class="eyebrow centered"><span></span> The hunt is done <span></span></p>
+            <h2 id="complete-title">The isle is yours</h2>
+            <p class="dialog-copy">
+              Every ember crystal is claimed. Every shadow beacon is ash. The sky belongs to DragonLand once more.
+            </p>
+            <div class="stats-grid">
+              <div class="stat"><span>Flight time</span><strong id="stat-time">0:00</strong></div>
+              <div class="stat"><span>Crystals</span><strong id="stat-crystals">12 / 12</strong></div>
+              <div class="stat"><span>Beacons</span><strong id="stat-beacons">6 / 6</strong></div>
+              <div class="stat"><span>Top speed</span><strong id="stat-speed">0 <small>km/h</small></strong></div>
+            </div>
+            <div class="dialog-actions">
+              <button id="keep-flying-button" class="btn btn-primary" type="button">Keep flying</button>
+              <button id="fly-again-button" class="btn btn-ghost" type="button">Fly again</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

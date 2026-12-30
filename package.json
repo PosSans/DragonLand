@@ -1,0 +1,19 @@
+{
+  "name": "dragonland",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "DragonLand: a 3D dragon flight game that installs as an app.",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.6",
+    "vite-plugin-pwa": "^2.0.0"
+  }
+}
