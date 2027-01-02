@@ -150,18 +150,25 @@ export class AmbientOcclusionPass extends Pass {
     super();
     this.scene = scene;
     this.camera = camera;
+    // Occlusion is soft, so it renders at a fraction of the screen size.
+    // This cuts the normal pass, the AO samples and the blur cost by the square
+    // of the scale, with almost no visible difference after the blur.
+    this.scale = options.scale ?? 0.5;
     this.radius = options.radius ?? 2.5;
     this.bias = options.bias ?? 0.025;
     this.intensity = options.intensity ?? 0.9;
     this.power = options.power ?? 1.9;
 
+    const sw = Math.max(1, Math.floor(width * this.scale));
+    const sh = Math.max(1, Math.floor(height * this.scale));
+
     this.normalMaterial = new THREE.MeshNormalMaterial();
-    this.normalTarget = new THREE.WebGLRenderTarget(width, height, {
+    this.normalTarget = new THREE.WebGLRenderTarget(sw, sh, {
       type: THREE.HalfFloatType,
       minFilter: THREE.NearestFilter,
       magFilter: THREE.NearestFilter,
       depthBuffer: true,
-      depthTexture: new THREE.DepthTexture(width, height),
+      depthTexture: new THREE.DepthTexture(sw, sh),
     });
     this.normalTarget.texture.name = 'SSAO.normal';
     this.normalTarget.depthTexture.name = 'SSAO.depth';
@@ -172,8 +179,8 @@ export class AmbientOcclusionPass extends Pass {
       magFilter: THREE.LinearFilter,
       depthBuffer: false,
     };
-    this.aoTarget = new THREE.WebGLRenderTarget(width, height, aoOptions);
-    this.blurTarget = new THREE.WebGLRenderTarget(width, height, aoOptions);
+    this.aoTarget = new THREE.WebGLRenderTarget(sw, sh, aoOptions);
+    this.blurTarget = new THREE.WebGLRenderTarget(sw, sh, aoOptions);
     this.aoTarget.texture.name = 'SSAO.ao';
     this.blurTarget.texture.name = 'SSAO.blur';
 
@@ -202,7 +209,7 @@ export class AmbientOcclusionPass extends Pass {
       uniforms: {
         tAO: { value: this.aoTarget.texture },
         tDepth: { value: this.normalTarget.depthTexture },
-        uTexel: { value: new THREE.Vector2(1 / width, 1 / height) },
+        uTexel: { value: new THREE.Vector2(1 / sw, 1 / sh) },
         uCameraNear: { value: camera.near },
         uCameraFar: { value: camera.far },
       },
@@ -232,10 +239,12 @@ export class AmbientOcclusionPass extends Pass {
   }
 
   setSize(width, height) {
-    this.normalTarget.setSize(width, height);
-    this.aoTarget.setSize(width, height);
-    this.blurTarget.setSize(width, height);
-    this.blurMaterial.uniforms.uTexel.value.set(1 / width, 1 / height);
+    const sw = Math.max(1, Math.floor(width * this.scale));
+    const sh = Math.max(1, Math.floor(height * this.scale));
+    this.normalTarget.setSize(sw, sh);
+    this.aoTarget.setSize(sw, sh);
+    this.blurTarget.setSize(sw, sh);
+    this.blurMaterial.uniforms.uTexel.value.set(1 / sw, 1 / sh);
   }
 
   /** Hide objects that must not write depth or normals in the geometry pass. */

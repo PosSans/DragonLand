@@ -103,8 +103,10 @@ export class GodRaysPass extends Pass {
     this.color = new THREE.Color(options.color ?? 0xffb066);
     this.visibility = 0;
 
-    const hw = Math.max(1, Math.floor(width / 2));
-    const hh = Math.max(1, Math.floor(height / 2));
+    // The shafts are soft, so the mask and ray passes run at a third of the
+    // screen size. The final composite still runs at full resolution.
+    const hw = Math.max(1, Math.floor(width / 3));
+    const hh = Math.max(1, Math.floor(height / 3));
     const targetOptions = {
       type: THREE.HalfFloatType,
       minFilter: THREE.LinearFilter,
@@ -133,7 +135,7 @@ export class GodRaysPass extends Pass {
     });
 
     this.raysMaterial = new THREE.ShaderMaterial({
-      defines: { SAMPLES: 40 },
+      defines: { SAMPLES: 32 },
       uniforms: {
         tMask: { value: this.maskTarget.texture },
         uSunUv: { value: new THREE.Vector2(0.5, 0.5) },
@@ -164,8 +166,8 @@ export class GodRaysPass extends Pass {
   }
 
   setSize(width, height) {
-    const hw = Math.max(1, Math.floor(width / 2));
-    const hh = Math.max(1, Math.floor(height / 2));
+    const hw = Math.max(1, Math.floor(width / 3));
+    const hh = Math.max(1, Math.floor(height / 3));
     this.maskTarget.setSize(hw, hh);
     this.raysTarget.setSize(hw, hh);
     this.maskMaterial.uniforms.uAspect.value = width / Math.max(1, height);

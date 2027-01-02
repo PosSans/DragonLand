@@ -10,6 +10,7 @@ import {
   mulberry32,
 } from './noise.js';
 import { getProceduralTextures } from './textures.js';
+import { buildVillage, updateVillage } from './village.js';
 
 // Height fog. These chunks replace Three's built-in fog shader code, so every
 // fogged material gets the same mist: thick near the ground and thinning out
@@ -1259,6 +1260,7 @@ export function createWorld(scene, renderer) {
   const volcano = buildVolcano(scene, textures);
   const crystals = buildCrystals(scene);
   const beacons = buildBeacons(scene, textures);
+  const village = buildVillage(scene, textures);
 
   const world = {
     sky,
@@ -1276,6 +1278,7 @@ export function createWorld(scene, renderer) {
     volcano,
     crystals,
     beacons,
+    village,
     crystalTotal: crystals.length,
     beaconTotal: beacons.length,
     ambientTimer: 0,
@@ -1307,7 +1310,16 @@ export function createWorld(scene, renderer) {
       beacon.emberTimer = 0;
     },
 
+    burnHouse(house) {
+      village.burnHouse(house);
+    },
+
+    killAnimal(animal) {
+      village.killAnimal(animal);
+    },
+
     reset() {
+      village.reset();
       for (const crystal of crystals) {
         crystal.collected = false;
         crystal.group.visible = true;
@@ -1425,6 +1437,9 @@ export function updateWorld(world, dt, time, particles, camera) {
       }
     }
   }
+
+  // Village: burning houses and grazing sheep.
+  updateVillage(world.village, dt, time, particles);
 
   // Volcano: pulsing lava light and rising embers.
   const v = world.volcano;

@@ -21,6 +21,13 @@ import {
   angleLerp,
 } from './noise.js';
 
+/* ------------------------------------------------------------------ Boot */
+
+const bootStart = performance.now();
+let bootEnvMs = 0;
+let bootWorldMs = 0;
+let bootFirstFrameMs = 0;
+
 /* -------------------------------------------------------- Tone mapping setup */
 
 // Filmic tone mapping (the Uncharted 2 curve by John Hable). Three.js 0.188
@@ -73,6 +80,12 @@ const FIRE_REGEN = 11;
 const BEACON_RANGE = 60;
 const BEACON_CONE = 0.5;
 const BEACON_BURN_TIME = 0.75;
+const HOUSE_RANGE = 62;
+const HOUSE_CONE = 0.45;
+const HOUSE_BURN_TIME = 1.1;
+const ANIMAL_RANGE = 44;
+const ANIMAL_CONE = 0.6;
+const ANIMAL_KILL_TIME = 0.25;
 const MAP_WORLD_RADIUS = 450;
 
 const AMBER_PALETTE = [
@@ -144,6 +157,7 @@ const scene = new THREE.Scene();
 // Sky-based environment map for PBR reflections on metal, water and crystals.
 scene.environment = createEnvironmentTexture(renderer);
 scene.environmentIntensity = 0.5;
+bootEnvMs = performance.now() - bootStart;
 const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 4000);
 
 const particles = new ParticleSystem(scene, 1800);
@@ -151,6 +165,7 @@ const world = createWorld(scene, renderer);
 const dragon = createDragon();
 scene.add(dragon.group);
 const audio = new GameAudio();
+bootWorldMs = performance.now() - bootStart;
 
 /* ------------------------------------------------------------ Post-processing */
 
@@ -175,6 +190,90 @@ const godRaysPass = new GodRaysPass(
 );
 composer.addPass(godRaysPass);
 composer.addPass(new OutputPass());
+
+/* ----------------------------------------------------------------- Quality */
+
+// Three quality tiers. The game starts on a guess for the device and steps down
+// automatically when frames are slow, so weak GPUs stay smooth.
+const QUALITY_TIERS = [
+  { name: 'low', maxRatio: 1, minRatio: 0.7, scale: 0.8, ao: false, godRays: false, samples: 0, grassNear: 18, grassFar: 48 },
+  { name: 'medium', maxRatio: 1.25, minRatio: 0.85, scale: 1, ao: true, godRays: true, samples: 2, grassNear: 38, grassFar: 92 },
+  { name: 'high', maxRatio: 2, minRatio: 1, scale: 1, ao: true, godRays: true, samples: 4, grassNear: 55, grassFar: 135 },
+];
+
+let qualityIndex = 2;
+let qualityLocked = false;
+
+function currentPixelRatio() {
+  const tier = QUALITY_TIERS[qualityIndex];
+  const dpr = window.devicePixelRatio || 1;
+  return clamp(dpr * tier.scale, tier.minRatio, tier.maxRatio);
+}
+
+function applyQuality(index) {
+  qualityIndex = clamp(index, 0, QUALITY_TIERS.length - 1);
+  const tier = QUALITY_TIERS[qualityIndex];
+  const ratio = currentPixelRatio();
+  renderer.setPixelRatio(ratio);
+  composer.setPixelRatio(ratio);
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+  aoPass.enabled = tier.ao;
+  godRaysPass.enabled = tier.godRays;
+  for (const target of [composer.renderTarget1, composer.renderTarget2]) {
+    if (target.samples !== tier.samples) {
+      target.samples = tier.samples;
+      target.dispose();
+    }
+  }
+  world.grass.wind.uLodNear.value = tier.grassNear;
+  world.grass.wind.uLodFar.value = tier.grassFar;
+}
+
+function guessQuality() {
+  let gpu = '';
+  try {
+    const gl = renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    if (ext) gpu = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '');
+  } catch {
+    /* The GPU name is optional. */
+  }
+  // Software renderers and older integrated graphics need the low tier from
+  // the first frame; the adaptive step would take a few seconds to get there.
+  if (/swiftshader|llvmpipe|software|basic render/i.test(gpu)) return 0;
+  if (/intel.*(hd|uhd) graphics/i.test(gpu)) return 0;
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+  const cores = navigator.hardwareConcurrency || 4;
+  const memory = navigator.deviceMemory || 4;
+  if (coarse || cores <= 4 || memory <= 4) return 1;
+  return 2;
+}
+
+applyQuality(guessQuality());
+
+// Watch real frame times and step down when the device cannot hold a smooth
+// frame rate. The first moments after load are skipped (shader warm-up).
+let perfLast = performance.now();
+let perfStart = perfLast + 1200;
+let perfFrames = 0;
+let perfTotal = 0;
+
+function watchFrameTime(now) {
+  const raw = now - perfLast;
+  perfLast = now;
+  if (qualityLocked || now < perfStart) return;
+  perfFrames += 1;
+  perfTotal += raw;
+  if (perfTotal < 1500 || perfFrames < 12) return;
+  const avg = perfTotal / perfFrames;
+  perfFrames = 0;
+  perfTotal = 0;
+  if (avg > 28 && qualityIndex > 0) {
+    applyQuality(qualityIndex - 1);
+    perfStart = now + 900;
+  }
+}
 
 /* --------------------------------------------------------------- Game state */
 
@@ -227,6 +326,7 @@ const tmpVel = { x: 0, y: 0, z: 0 };
 let elapsed = 0;
 let hasRendered = false;
 let toastTimeout = null;
+let lastMinimapDraw = -1;
 
 /* ----------------------------------------------------------------- Helpers */
 
@@ -648,7 +748,11 @@ function updateHud(force = false) {
   ui.energyFill.style.width = `${clamp(pct, 0, 100)}%`;
   ui.breathPanel.classList.toggle('low', state.energyLocked || pct < 25);
 
-  drawMinimap(elapsed);
+  // The minimap does not need 60 redraws per second.
+  if (force || elapsed - lastMinimapDraw >= 1 / 15) {
+    lastMinimapDraw = elapsed;
+    drawMinimap(elapsed);
+  }
 }
 
 function updateAttract(dt, time, snap = false) {
@@ -757,6 +861,7 @@ function startFlight(fresh = true) {
   audio.init();
   if (fresh) resetFlight();
   keys.clear();
+  releaseTouchButtons();
   blurActive();
 
   state.mode = 'playing';
@@ -781,6 +886,7 @@ function pauseFlight() {
   if (state.mode !== 'playing') return;
   state.mode = 'paused';
   keys.clear();
+  releaseTouchButtons();
   state.firing = false;
   state.boosting = false;
   state.fx = 0;
@@ -795,6 +901,7 @@ function resumeFlight() {
   if (state.mode !== 'paused') return;
   state.mode = 'playing';
   keys.clear();
+  releaseTouchButtons();
   showOnlyScreen(null);
   blurActive();
   audio.setFlight(0.35, false);
@@ -807,6 +914,7 @@ function completeFlight() {
   state.firing = false;
   state.boosting = false;
   keys.clear();
+  releaseTouchButtons();
 
   state.orbitAngle = Math.atan2(camera.position.x - state.pos.x, camera.position.z - state.pos.z);
 
@@ -842,6 +950,7 @@ function keepFlying() {
   if (state.mode !== 'complete') return;
   state.mode = 'playing';
   keys.clear();
+  releaseTouchButtons();
   showOnlyScreen(null);
   blurActive();
   audio.setFlight(0.35, false);
@@ -1050,7 +1159,10 @@ function collectCrystal(crystal) {
 
   state.crystals += 1;
   state.energy = Math.min(MAX_ENERGY, state.energy + 35);
-  if (state.energyLocked && state.energy >= 22) state.energyLocked = false;
+  if (state.energyLocked && state.energy >= 22) {
+    state.energyLocked = false;
+    state.energyWarned = false;
+  }
   state.regenDelay = 0;
   state.shake = Math.max(state.shake, 0.12);
 
@@ -1131,6 +1243,99 @@ function checkBeaconHits(dt) {
   }
 }
 
+function burnVillageHouse(house, pos) {
+  world.burnHouse(house);
+  state.shake = Math.max(state.shake, 0.5);
+  audio.burn();
+
+  spawnBurst(pos, AMBER_PALETTE, 80, {
+    speedMin: 4,
+    speedMax: 18,
+    sizeMin: 0.5,
+    sizeMax: 1.5,
+    lifeMin: 0.7,
+    lifeMax: 1.8,
+    gravity: -1.6,
+    drag: 0.6,
+    upBias: 2.2,
+  });
+
+  showToast('A village house is burning!', 'amber');
+}
+
+function strikeAnimal(animal, pos) {
+  world.killAnimal(animal);
+  state.shake = Math.max(state.shake, 0.16);
+
+  spawnBurst(pos, [[0.95, 0.92, 0.82], [1.0, 0.58, 0.24], [0.82, 0.78, 0.68]], 26, {
+    speedMin: 2.5,
+    speedMax: 8,
+    sizeMin: 0.3,
+    sizeMax: 0.8,
+    lifeMin: 0.4,
+    lifeMax: 0.95,
+    gravity: 1.0,
+    drag: 0.9,
+    upBias: 1.3,
+  });
+
+  showToast('A sheep is struck down.', 'amber');
+}
+
+function checkVillageHits(dt) {
+  for (const house of world.village.houses) {
+    if (house.burned) continue;
+    gTarget.set(house.x, house.floorY + 1.9, house.z);
+    gDir.subVectors(gTarget, gMouth);
+    const dist = gDir.length();
+
+    let hitting = false;
+    if (state.firing && dist > 0.01 && dist < HOUSE_RANGE) {
+      gDir.multiplyScalar(1 / dist);
+      hitting = gDir.dot(gForward) > HOUSE_CONE;
+    }
+
+    if (hitting) {
+      house.heat = Math.min(1.25, house.heat + dt);
+      house.heatSpark -= dt;
+      if (house.heatSpark <= 0) {
+        house.heatSpark = 0.09;
+        spawnOrbSparks(gTarget);
+      }
+      if (house.heat >= HOUSE_BURN_TIME) {
+        burnVillageHouse(house, gTarget);
+      }
+    } else {
+      house.heat = Math.max(0, house.heat - dt * 0.7);
+    }
+  }
+
+  for (const animal of world.village.animals) {
+    if (animal.dead) continue;
+    const px = animal.group.position.x;
+    const py = animal.group.position.y;
+    const pz = animal.group.position.z;
+    gTarget.set(px, py + 0.85, pz);
+    gDir.subVectors(gTarget, gMouth);
+    const dist = gDir.length();
+
+    let hitting = false;
+    if (state.firing && dist > 0.01 && dist < ANIMAL_RANGE) {
+      gDir.multiplyScalar(1 / dist);
+      hitting = gDir.dot(gForward) > ANIMAL_CONE;
+    }
+
+    if (hitting) {
+      animal.heat = Math.min(1.2, animal.heat + dt);
+      if (animal.heat >= ANIMAL_KILL_TIME) {
+        strikeAnimal(animal, gTarget);
+      }
+    } else {
+      animal.heat = Math.max(0, animal.heat - dt * 0.8);
+    }
+  }
+}
+
 function updatePlaying(dt, time) {
   updateFlightPhysics(dt);
 
@@ -1143,6 +1348,10 @@ function updatePlaying(dt, time) {
   emitDragonfire(dt);
   checkCrystalPickups();
   checkBeaconHits(dt);
+  checkVillageHits(dt);
+
+  // Keep the wind and fire layers in step with the flight.
+  audio.setFlight(clamp((state.speed - 24) / (SURGE_SPEED - 24), 0, 1.15), state.firing);
 
   // Completion: a short beat after the final objective, then the overlay.
   if (state.mode === 'playing') {
@@ -1195,15 +1404,17 @@ function isButtonFocused() {
 
 window.addEventListener('keydown', (event) => {
   const code = event.code;
+  const buttonFocused = isButtonFocused();
+  // Let Space press a focused button on the menu and overlay screens. While
+  // flying, Space is always dragonfire and must not click a focused HUD button.
+  const nativeSpace = buttonFocused && state.mode !== 'playing';
 
-  if (code === 'Space' || code.startsWith('Arrow')) event.preventDefault();
+  if (code.startsWith('Arrow') || (code === 'Space' && !nativeSpace)) event.preventDefault();
 
   if (event.repeat) {
     if (state.mode === 'playing' && CONTROL_CODES.has(code)) keys.add(code);
     return;
   }
-
-  const buttonFocused = isButtonFocused();
 
   if (state.mode === 'menu') {
     if ((code === 'Enter' || code === 'Space') && !buttonFocused) startFlight(true);
@@ -1306,11 +1517,7 @@ window.addEventListener('resize', () => {
   const h = window.innerHeight;
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  const ratio = Math.min(window.devicePixelRatio || 1, 2);
-  renderer.setPixelRatio(ratio);
-  renderer.setSize(w, h);
-  composer.setPixelRatio(ratio);
-  composer.setSize(w, h);
+  applyQuality(qualityIndex);
   syncParticleScale();
 });
 
@@ -1330,6 +1537,7 @@ function animate() {
   window.requestAnimationFrame(animate);
 
   const now = performance.now();
+  watchFrameTime(now);
   const dt = Math.min((now - lastFrameTime) / 1000, 0.05);
   lastFrameTime = now;
   elapsed += dt;
@@ -1347,6 +1555,7 @@ function animate() {
 
   if (!hasRendered) {
     hasRendered = true;
+    bootFirstFrameMs = performance.now() - bootStart;
     ui.loading.classList.add('done');
     window.setTimeout(() => {
       if (ui.loading.parentNode) ui.loading.parentNode.removeChild(ui.loading);
@@ -1367,6 +1576,24 @@ window.__EMBERWING__ = {
   composer,
   aoPass,
   godRaysPass,
+  get quality() {
+    return QUALITY_TIERS[qualityIndex].name;
+  },
+  get pixelRatio() {
+    return currentPixelRatio();
+  },
+  get bootTiming() {
+    return {
+      envMs: Math.round(bootEnvMs),
+      worldMs: Math.round(bootWorldMs - bootEnvMs),
+      firstFrameMs: Math.round(bootFirstFrameMs),
+    };
+  },
+  setQuality(index, lock = false) {
+    qualityLocked = lock;
+    applyQuality(index);
+    perfStart = performance.now() + 1200;
+  },
   snapshot() {
     return {
       mode: state.mode,

@@ -7,6 +7,11 @@ export class GameAudio {
     this.ctx = null;
     this.master = null;
     this.muted = false;
+    try {
+      this.muted = window.localStorage.getItem('dragonland.muted') === 'true';
+    } catch {
+      /* Storage can be blocked; keep the default. */
+    }
     this.windGain = null;
     this.windFilter = null;
     this.fireGain = null;
@@ -84,6 +89,11 @@ export class GameAudio {
     this.muted = muted;
     if (this.master && this.ctx) {
       this.master.gain.setTargetAtTime(muted ? 0 : 0.5, this.ctx.currentTime, 0.06);
+    }
+    try {
+      window.localStorage.setItem('dragonland.muted', muted ? 'true' : 'false');
+    } catch {
+      /* Storage can be blocked; mute still works for this session. */
     }
   }
 

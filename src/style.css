@@ -1433,9 +1433,17 @@ body {
   }
 }
 
+@media (pointer: coarse) and (orientation: portrait) {
+  /* Keep the fire meter above the touch buttons on tall phone screens. */
+  .breath-panel {
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + clamp(128px, 24vh, 176px) + 14px);
+    width: min(280px, 62vw);
+  }
+}
+
 @media (max-width: 700px) and (pointer: coarse) {
   .breath-panel {
-    width: min(300px, 34vw);
+    width: min(280px, 62vw);
     padding: 9px 13px 10px;
   }
 }
